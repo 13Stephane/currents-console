@@ -298,6 +298,10 @@
   .detail .asset-bring .ab-kind { font-family: "IBM Plex Mono", monospace; font-size: 9px;
     letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); }
   .rail-item .rasset { color: var(--gold); font-size: 11px; margin-left: 6px; }
+  /* D-00X D2: agent theses are identified in the feed, not given a lane. Text marker, no glyph:
+     shapes in this console carry object type and commitment state. */
+  .ragent { color: var(--gold); margin-left: 6px; text-transform: none; letter-spacing: .04em; }
+  #agentFilter { font-size: 10px; padding: 1px 4px; margin-left: 8px; }
   /* review-cadence nudge (Day 102) — pending queue + TTL urgency, at the disposal surface */
   .review-banner { margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--line);
     border-radius: 6px; font-size: 13.5px; line-height: 1.5; color: var(--ink-dim); }
@@ -839,7 +843,7 @@
       <div id="sugFilter" class="hidden"></div>
       <div class="split">
         <div class="col">
-          <div class="col-h">Pending<a class="fnmark" href="#fn-thesis-1">1</a> <span id="sugCount"></span> <button class="ghost mini" id="dispRefresh" style="float:right;margin-top:-3px">refresh</button></div>
+          <div class="col-h">Pending<a class="fnmark" href="#fn-thesis-1">1</a> <span id="sugCount"></span><select id="agentFilter" class="hidden" title="agent theses"><option value="all">all</option><option value="agent">agent theses</option><option value="other">not agent</option></select> <button class="ghost mini" id="dispRefresh" style="float:right;margin-top:-3px">refresh</button></div>
           <div class="rail" id="rail"></div>
         </div>
         <div class="col detail" id="detail">
@@ -2303,6 +2307,10 @@
       '<span class="dot"></span><span class="state">' + labels[c.state] + "</span>" + arr + qual + "</span>"
   }
 
+  // D-00X D2 (2026-12-11): agent theses stay in this feed, marked and filterable.
+  // "by thesis_agent_v0.1 · teaching thesis": the agent name is its calibration class.
+  function agentLabel(a) { return "by " + a.name + (a.kind ? " · " + a.kind.replace(/_/g, " ") : "") }
+  let SUG_AGENT_FILTER = "all"
   function mkRailItem(s) {
     const item = document.createElement("div")
     item.className = "rail-item" + (s.id === SELID ? " sel" : "")
@@ -2317,6 +2325,7 @@
     const sp = document.createElement("span"); sp.textContent = s.subject.type
     meta.appendChild(sp)
     if (s.asset) { const g = document.createElement("span"); g.className = "rasset"; g.textContent = "◈"; g.title = "asset: " + s.asset.title; meta.appendChild(g) }
+    if (s.agent) { const a = document.createElement("span"); a.className = "ragent"; a.textContent = agentLabel(s.agent); a.title = "proposed by an agent; its calibration is its own class"; meta.appendChild(a) }
     meta.insertAdjacentHTML("beforeend", chipHTML(s.calibration, true))
     item.appendChild(meta)
     item.addEventListener("click", () => selectSug(s.id, true))
@@ -2385,11 +2394,17 @@
     // rail for a question asked rarely. That is a UI argument and does not need a row count.
     // `assets` is now classified — operator material, a third category beside spine and soft
     // (D-143) — so nothing here rests on an open layer question either.
-    const view = SUGS
-    $("sugCount").textContent = "· " + SUGS.length
+    // D-00X D2: the agent filter shows only while an agent thesis is pending, so it is not
+    // permanent chrome (the Day-142 argument against the asset filter).
+    const hasAgent = SUGS.some((s) => s.agent)
+    const af = $("agentFilter")
+    if (af) { af.className = hasAgent ? "" : "hidden"; if (!hasAgent) SUG_AGENT_FILTER = "all"; af.value = SUG_AGENT_FILTER }
+    const view = SUG_AGENT_FILTER === "agent" ? SUGS.filter((s) => s.agent)
+      : SUG_AGENT_FILTER === "other" ? SUGS.filter((s) => !s.agent) : SUGS
+    $("sugCount").textContent = "· " + (view.length === SUGS.length ? SUGS.length : view.length + " of " + SUGS.length)
     const host = $("rail")
     host.innerHTML = ""
-    if (!view.length) { host.innerHTML = '<p class="empty">Nothing pending. The feed is clear.</p>'; return }
+    if (!view.length) { host.innerHTML = SUGS.length ? '<p class="empty">Nothing pending under this filter.</p>' : '<p class="empty">Nothing pending. The feed is clear.</p>'; return }
     // Day 91: group cross-subject near-duplicates by cluster_key (person + org of
     // the same event, joined by a current affiliation). A cluster of ≥2 collapses
     // under one header; click to expand. Singletons render as before. Server order
@@ -2664,7 +2679,7 @@
     if (!s) return
     const d = $("detail"); d.innerHTML = ""
     const subj = document.createElement("div"); subj.className = "subject"
-    subj.textContent = s.subject.type + " · " + s.subject.name; d.appendChild(subj)
+    subj.textContent = s.subject.type + " · " + s.subject.name + (s.agent ? " · " + agentLabel(s.agent) : ""); d.appendChild(subj)
     const chip = document.createElement("div"); chip.style.margin = "12px 0 4px"
     chip.innerHTML = chipHTML(s.calibration, false); d.appendChild(chip)
     const claim = document.createElement("div"); claim.className = "claim"
@@ -2717,6 +2732,27 @@
   function renderEvidence(s) {
     const host = $("evidence"); host.innerHTML = ""
     const evs = s.evidence || []
+    // D-00X D2: an agent thesis carries its evidence, falsifier and pointer in draft_payload
+    // (no world_events). Shown here, in the existing pane, as text. The pointer names where the
+    // work lives; only an http(s) url becomes a link.
+    if (s.agent_detail) {
+      const ad = s.agent_detail
+      const row = (label, text, href) => {
+        const it = document.createElement("div"); it.className = "ev-item"
+        if (href) { const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener"; a.textContent = text; it.appendChild(a) }
+        else { const t = document.createElement("div"); t.textContent = text; it.appendChild(t) }
+        const k = document.createElement("div"); k.className = "ekind"; k.textContent = label; it.appendChild(k)
+        host.appendChild(it)
+      }
+      for (const e of ad.evidence || []) row("evidence · from the agent", e)
+      if (ad.falsifier) row("wrong if", ad.falsifier)
+      if (ad.pointer) {
+        const url = ad.pointer.scheme === "url" && /^https?:\/\//.test(ad.pointer.path) ? ad.pointer.path : null
+        row("work product · " + ad.pointer.scheme, url ? ad.pointer.path : ad.pointer.scheme + ":" + ad.pointer.path, url)
+      }
+      if (!(ad.evidence || []).length && !ad.falsifier && !ad.pointer) host.appendChild(Object.assign(document.createElement("p"), { className: "empty", textContent: "No linked evidence." }))
+      return
+    }
     for (const e of evs) {
       const it = document.createElement("div"); it.className = "ev-item"
       if (e.url) {
@@ -4552,7 +4588,7 @@
     const lab = document.createElement("label"); lab.textContent = "Fold a pending thesis into this stream (its org attaches too)"; wrap.appendChild(lab)
     if (!sugs.length) { const e = document.createElement("p"); e.className = "hint"; e.textContent = "No pending theses right now."; wrap.appendChild(e) }
     for (const s of sugs.slice(0, 25)) {
-      const b = mkBtn("⤵ " + (s.suggested_action || "(thesis)").slice(0, 100), "btn-edit mini", () => foldOne(p.id, s.id))
+      const b = mkBtn("⤵ " + (s.suggested_action || s.claim || "(thesis)").slice(0, 100), "btn-edit mini", () => foldOne(p.id, s.id))
       b.style.cssText = "text-align:left;display:block;width:100%"; wrap.appendChild(b)
     }
     mount.appendChild(wrap); wrap.scrollIntoView({ block: "nearest" })
@@ -5840,6 +5876,7 @@
     $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runFinder({}) } })
   }
   $("dispRefresh").addEventListener("click", loadSuggestions)
+  $("agentFilter").addEventListener("change", (e) => { SUG_AGENT_FILTER = e.target.value; renderRail() })
   $("profileClose").addEventListener("click", closeProfile)
   $("profileModal").addEventListener("click", (e) => { if (e.target === $("profileModal")) closeProfile() })
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("profileModal").classList.contains("show")) closeProfile() })
