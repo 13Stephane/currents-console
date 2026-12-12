@@ -2713,7 +2713,10 @@
     // Attach-to-person (currents #4b): re-point this thesis at a person via the
     // existing reattribute path (moves the inference to the person, closes the
     // original as a matching correction). Surfaced directly, not only under reject.
-    acts.appendChild(dmini("↪ Attach to person", "btn-edit", () => openReattribute(id)))
+    // 2026-12-12: only where reattribute_suggestion can act (exactly one hypothesis). On a
+    // hypothesis-free thesis (reverse-match, an earlier reattribution, an agent thesis) the RPC
+    // refuses, so the button is not offered. Reject → wrong person still records the signal.
+    if (s.can_reattribute) acts.appendChild(dmini("↪ Attach to person", "btn-edit", () => openReattribute(id)))
     acts.appendChild(dmini("Snooze", "btn-snooze", () => openSnooze(id)))
     // Slice A: Reject opens a reason picker — the code routes the signal (only
     // 'wrong' debits calibration; the rest route to eligibility/threshold/matching).
@@ -2924,9 +2927,13 @@
       row.appendChild(b)
     }
     slot.appendChild(row)
-    // Slice C: on wrong_person, offer to reattribute to the correct subject.
-    const rea = mkBtn("↪ Reattribute to correct person", "btn-edit mini", () => openReattribute(id))
-    rea.style.marginTop = "10px"; slot.appendChild(rea)
+    // Slice C: on wrong_person, offer to reattribute to the correct subject. Only where the
+    // RPC can carry the inference (exactly one hypothesis); see can_reattribute.
+    const rs = SUGS.find((x) => x.id === id)
+    if (rs && rs.can_reattribute) {
+      const rea = mkBtn("↪ Reattribute to correct person", "btn-edit mini", () => openReattribute(id))
+      rea.style.marginTop = "10px"; slot.appendChild(rea)
+    }
   }
 
   // Day 115 Build 2 Slice C: reattribute picker. Search for the correct subject; picking
