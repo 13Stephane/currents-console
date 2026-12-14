@@ -53,6 +53,21 @@
      the state+sort row fits on one line — at 760px the seven controls wrapped, which put
      "Newest" on a row of its own and made one set of filters read as two. */
   #newsView > .panel { max-width: none; }
+  #agentsView > .panel { max-width: 980px; }
+  .ag-note { color: var(--ink-dim); font-size: 13px; margin: 4px 0 14px; }
+  .ag-card { border: 1px solid var(--line); border-radius: 3px; padding: 16px 18px; margin: 0 0 16px; }
+  .ag-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .ag-name { font-size: 17px; }
+  .ag-tag { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; border: 1px solid var(--line);
+    border-radius: 2px; padding: 1px 6px; color: var(--ink-dim); }
+  .ag-tag.live { color: var(--gold); border-color: var(--gold); }
+  .ag-purpose { color: var(--ink-dim); font-size: 14px; margin: 8px 0 12px; }
+  .ag-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; }
+  @media (max-width: 760px) { .ag-cols { grid-template-columns: 1fr; } }
+  .ag-cols h3 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint); margin: 6px 0 6px; font-weight: normal; }
+  .ag-cols ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  .ag-cols li { margin: 0 0 4px; }
+  .ag-dim { color: var(--ink-faint); }
   #newsView > .panel > .hint { max-width: 760px; }
   #newsControls { flex-wrap: nowrap; overflow-x: auto; }
   /* Day 146 · the nowrap above holds for the row's own children, but each filter GROUP is a
@@ -604,6 +619,7 @@
       <button id="navPropositions">Streams</button>
       <button id="navTasks">Do Next</button>
       <button id="navAdd" style="margin-left:auto">Find / add</button>
+      <button id="navAgents">Agents</button>
     </div>
 
     <div id="addView">
@@ -970,6 +986,17 @@
       </ol>
     </div>
     </div><!-- /tasksView -->
+
+    <!-- 2026-12-14 · Agents: read only. What each agent may and may never do (its generated sheet),
+         what stands between it and going live, and what it has actually done (agent_runs rows and
+         the theses it filed). Nothing here grants, starts or stops an agent. -->
+    <div id="agentsView" class="hidden">
+    <div class="panel">
+      <h2>Agents <button class="ghost mini" id="agentsRefresh" style="margin-left:10px">refresh</button></h2>
+      <p class="ag-note">Read only. An agent may do only what its sheet lists; anything else is refused. Sheets live in <code>supabase/functions/_shared/agents/</code>.</p>
+      <div id="agentsBox"><p class="ag-note">Loading…</p></div>
+    </div>
+    </div><!-- /agentsView -->
 
     <div id="newsView" class="hidden">
     <div class="panel">
@@ -1579,12 +1606,13 @@
   let SUGS = [], SELID = null
 
   function setNav(active) {
-    for (const id of ["navAdd", "navDispose", "navPropositions", "navTasks", "navNews"]) $(id).classList.toggle("active", id === active)
+    for (const id of ["navAdd", "navDispose", "navPropositions", "navTasks", "navNews", "navAgents"]) $(id).classList.toggle("active", id === active)
     $("addView").classList.toggle("hidden", active !== "navAdd")
     $("disposeView").classList.toggle("hidden", active !== "navDispose")
     $("propositionsView").classList.toggle("hidden", active !== "navPropositions")
     $("tasksView").classList.toggle("hidden", active !== "navTasks")
     $("newsView").classList.toggle("hidden", active !== "navNews")
+    $("agentsView").classList.toggle("hidden", active !== "navAgents")
     // No width toggle here. Switching the wrap's max-width per view moved the nav
     // itself (the wrap is centred) — width is now a per-view CSS concern, not a
     // body-class one. See the .wrap comment.
@@ -1671,6 +1699,58 @@
   function showPropositions() { setNav("navPropositions"); loadPropositions() }
   function showTasks() { setNav("navTasks"); loadTasks() }
   function showNews() { setNav("navNews"); loadNews() }
+  function showAgents() { setNav("navAgents"); loadAgents() }
+
+  // ---- Agents (2026-12-14): read only, from op list_agents ----
+  const CAP_LABEL = {
+    propose_thesis: "file a thesis in your feed", propose_build_session: "propose a build session (never start one)",
+    read_folder: "read folders", write_workspace: "write drafts to its own folder", read_calendar: "read your calendar",
+  }
+  function agDate(t) { return t ? String(t).slice(0, 10) : "" }
+  async function loadAgents() {
+    const box = $("agentsBox")
+    box.innerHTML = '<p class="ag-note">Loading…</p>'
+    try { renderAgents(await api("list_agents", {})) }
+    catch (e) { box.innerHTML = '<p class="ag-note">Could not load agents: ' + esc(e.message) + '</p>' }
+  }
+  function renderAgents(r) {
+    const box = $("agentsBox")
+    const cards = (r.agents || []).map((a) => {
+      const live = a.status === "active"
+      const caps = a.capabilities.map((c) =>
+        "<li>" + esc(CAP_LABEL[c.name] || c.name) + ' <span class="ag-dim">(' + esc(c.name) + (c.built ? "" : ", not built yet") + ")</span>" +
+        (c.detail ? '<br><span class="ag-dim">' + esc(c.detail) + "</span>" : "") + "</li>").join("")
+      const denied = a.denied.map((d) => "<li>" + esc(String(d).replace(/_/g, " ")) + "</li>").join("")
+      const waiting = a.waiting_on.length
+        ? a.waiting_on.map((w) => "<li>" + esc(w) + "</li>").join("")
+        : '<li class="ag-dim">nothing: live</li>'
+      const rs = a.runs
+      const byStatus = Object.entries(rs.by_status).map(([k, v]) => esc(k) + " " + v).join(", ")
+      const recent = rs.recent.map((x) => "<li>" + esc(agDate(x.started_at)) + " · " + esc(x.status || "") +
+        (x.error ? '<br><span class="ag-dim">' + esc(x.error) + "</span>" : "") + "</li>").join("")
+      const filed = a.filed.total
+        ? Object.entries(a.filed.by_status).map(([k, v]) => esc(k) + " " + v).join(", ")
+        : "none"
+      const done = rs.total
+        ? "<p>" + rs.total + " run" + (rs.total === 1 ? "" : "s") + " (" + byStatus + "), last " + esc(agDate(rs.last_at)) + "</p><ul>" + recent + "</ul>"
+        : '<p class="ag-dim">No runs yet.</p>'
+      return '<div class="ag-card"><div class="ag-head">' +
+        '<span class="ag-name">' + esc(a.agent) + "</span>" +
+        '<span class="ag-tag' + (live ? " live" : "") + '">' + esc(live ? "live" : a.status) + "</span>" +
+        '<span class="ag-dim">' + esc(a.agent_name) + " · " + esc(a.runtime.where || "") + (a.runtime.cadence ? " · " + esc(a.runtime.cadence) : "") + "</span></div>" +
+        (a.purpose ? '<div class="ag-purpose">' + esc(a.purpose) + "</div>" : "") +
+        '<div class="ag-cols">' +
+        "<div><h3>May do</h3><ul>" + caps + "</ul></div>" +
+        "<div><h3>May never do</h3><ul>" + denied + "</ul></div>" +
+        "<div><h3>Waiting on</h3><ul>" + waiting + "</ul>" +
+        '<p class="ag-dim" style="font-size:12px;margin-top:6px">Rubric ' + esc((a.rubric && a.rubric.file) || "none") +
+        " · " + esc((a.rubric && a.rubric.status) || "") + " · test set " + esc(a.test_set_status || "none") + "</p></div>" +
+        "<div><h3>Has done</h3>" + done + "<p>Theses filed: " + filed + "</p></div>" +
+        "</div></div>"
+    }).join("")
+    box.innerHTML = (cards || '<p class="ag-note">No agent sheets found.</p>') +
+      (r.runs_capped ? '<p class="ag-note">Run counts are capped at the latest 500.</p>' : "")
+  }
 
   // ---- Find or add (Day 123, piece #3): one search-first surface over people + orgs,
   // then an inline add when nothing matches. Folds in the Day-90 reverse-match (precise
@@ -5850,6 +5930,8 @@
   $("f_kind").addEventListener("change", syncFeedKind)
   $("navPropositions").addEventListener("click", showPropositions)
   $("navNews").addEventListener("click", showNews)
+  $("navAgents").addEventListener("click", showAgents)
+  $("agentsRefresh").addEventListener("click", loadAgents)
   initNewsStateNav()
   initNewsSortNav()
   // propRefresh / propNewToggle / propMergeToggle are created and wired inside renderPropRail
