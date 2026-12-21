@@ -68,6 +68,9 @@
   .ag-cols ul { margin: 0; padding-left: 18px; font-size: 13px; }
   .ag-cols li { margin: 0 0 4px; }
   .ag-dim { color: var(--ink-faint); }
+  .ag-trail h2 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint); margin: 22px 0 6px; font-weight: normal; }
+  .ag-hand { border-left: 2px solid var(--line); padding: 4px 0 4px 12px; margin: 0 0 12px; font-size: 13px; }
+  .ag-hand ul { margin: 4px 0 0; padding-left: 18px; }
   #newsView > .panel > .hint { max-width: 760px; }
   #newsControls { flex-wrap: nowrap; overflow-x: auto; }
   /* Day 146 · the nowrap above holds for the row's own children, but each filter GROUP is a
@@ -1749,7 +1752,28 @@
         "</div></div>"
     }).join("")
     box.innerHTML = (cards || '<p class="ag-note">No agent sheets found.</p>') +
-      (r.runs_capped ? '<p class="ag-note">Run counts are capped at the latest 500.</p>' : "")
+      (r.runs_capped ? '<p class="ag-note">Run counts are capped at the latest 500.</p>' : "") +
+      renderHandoffs(r)
+  }
+  // 2026-12-20: what crossed between agents. The only crossing is a thesis you accepted, then what
+  // an agent built on it (v_agent_handoffs). Nothing an agent proposes reaches another unaccepted.
+  function renderHandoffs(r) {
+    const head = '<div class="ag-trail"><h2>Hand-offs between agents</h2>' +
+      '<p class="ag-note">An agent builds only on a thesis you accepted. Each entry shows that thesis, then what was proposed from it.</p>'
+    if (r.handoffs == null) {
+      return head + '<p class="ag-note">Trail unavailable' + (r.handoffs_error ? ": " + esc(r.handoffs_error) : "") + "</p></div>"
+    }
+    if (!r.handoffs.length) return head + '<p class="ag-note">None yet.</p></div>'
+    const items = r.handoffs.map((h) => {
+      const t = h.thesis
+      const top = t.resolved
+        ? "<b>Accepted thesis</b> " + esc(agDate(t.accepted_at)) + ' <span class="ag-dim">(' + esc(t.agent || "") + ")</span><br>" + esc(t.claim || "")
+        : '<b>Source not found</b> <span class="ag-dim">' + esc(t.id) + " is not one of your accepted theses</span>"
+      const built = h.built.map((b) => "<li>" + esc(agDate(b.created_at)) + " · " + esc(b.agent) + " · " + esc(b.status) +
+        "<br>" + esc(b.claim || "") + "</li>").join("")
+      return '<div class="ag-hand">' + top + "<ul>" + built + "</ul></div>"
+    }).join("")
+    return head + items + (r.handoffs_capped ? '<p class="ag-note">Showing the latest 200 proposals.</p>' : "") + "</div>"
   }
 
   // ---- Find or add (Day 123, piece #3): one search-first surface over people + orgs,
