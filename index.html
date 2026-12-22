@@ -68,6 +68,27 @@
   .ag-cols ul { margin: 0; padding-left: 18px; font-size: 13px; }
   .ag-cols li { margin: 0 0 4px; }
   .ag-dim { color: var(--ink-faint); }
+  .ag-tests { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 10px 0 14px; margin: 0 0 12px; }
+  .ag-tests h3 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint); margin: 0 0 6px; font-weight: normal; }
+  .ag-tests p { font-size: 13px; margin: 0 0 12px; }
+  .ag-tgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; align-items: start; }
+  .ag-test { background: var(--bg-2); border-radius: 3px; padding: 12px 14px; font-size: 13px; min-width: 0; }
+  .ag-thead { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .ag-res { font-weight: bold; }
+  .ag-res.pass { color: var(--green); } .ag-res.fail { color: var(--reject); } .ag-res.open { color: var(--gold); }
+  .ag-big { font-size: 26px; line-height: 1.2; margin-top: 6px; }
+  .ag-big small { font-size: 13px; color: var(--ink-dim); }
+  .ag-bar { position: relative; height: 8px; background: var(--line); border-radius: 4px; margin: 8px 0 4px; }
+  .ag-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--reject); }
+  .ag-bar i.pass { background: var(--green); }
+  .ag-bar b { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+  .ag-test ul { margin: 6px 0; padding-left: 18px; }
+  .ag-test details { margin-top: 8px; }
+  .ag-test summary { cursor: pointer; color: var(--gold); }
+  .ag-vt { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 12px; }
+  .ag-vt th, .ag-vt td { text-align: left; font-weight: normal; padding: 3px 6px 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .ag-vt th { color: var(--ink-dim); }
+  .ag-vt tr.diff td { color: var(--reject); }
   .ag-trail h2 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint); margin: 22px 0 6px; font-weight: normal; }
   .ag-hand { border-left: 2px solid var(--line); padding: 4px 0 4px 12px; margin: 0 0 12px; font-size: 13px; }
   .ag-hand ul { margin: 4px 0 0; padding-left: 18px; }
@@ -1742,6 +1763,7 @@
         '<span class="ag-tag' + (live ? " live" : "") + '">' + esc(live ? "live" : a.status) + "</span>" +
         '<span class="ag-dim">' + esc(a.agent_name) + " · " + esc(a.runtime.where || "") + (a.runtime.cadence ? " · " + esc(a.runtime.cadence) : "") + "</span></div>" +
         (a.purpose ? '<div class="ag-purpose">' + esc(a.purpose) + "</div>" : "") +
+        renderAgentTests(a.tests) +
         '<div class="ag-cols">' +
         "<div><h3>May do</h3><ul>" + caps + "</ul></div>" +
         "<div><h3>May never do</h3><ul>" + denied + "</ul></div>" +
@@ -1754,6 +1776,36 @@
     box.innerHTML = (cards || '<p class="ag-note">No agent sheets found.</p>') +
       (r.runs_capped ? '<p class="ag-note">Run counts are capped at the latest 500.</p>' : "") +
       renderHandoffs(r)
+  }
+  // 2026-12-22: blind tests run before an agent goes live (_shared/agents/test_results.json). Not
+  // acceptance: that comes from what you accept or reject in the feed.
+  function renderAgentTests(x) {
+    if (!x) return ""
+    const say = (v) => v ? "propose" : "hold"
+    const tiles = x.tests.map((t) => {
+      const head = '<div class="ag-thead"><span>' + esc(t.name) + ' <span class="ag-dim">rubric ' + esc(t.rubric) + (t.date ? " · " + esc(t.date) : "") + "</span></span>" +
+        '<span class="ag-res ' + esc(t.state) + '">' + ({ pass: "Passed", fail: "Failed", open: "Not run yet" }[t.state] || esc(t.state)) + "</span></div>"
+      if (t.state === "open") {
+        return '<div class="ag-test">' + head + '<div style="margin-top:8px">To pass:</div><ul>' + (t.rules || []).map((r) => "<li>" + esc(r) + "</li>").join("") + "</ul>" +
+          (t.next ? '<div class="ag-dim">' + esc(t.next) + "</div>" : "") + "</div>"
+      }
+      const pct = (n) => Math.max(0, Math.min(100, 100 * n / t.of))
+      const y = t.tally
+      return '<div class="ag-test">' + head +
+        '<div class="ag-big">' + esc(t.score) + " <small>of " + esc(t.of) + ", needed " + esc(t.needed) + "</small></div>" +
+        '<div class="ag-bar" aria-hidden="true"><i class="' + esc(t.state) + '" style="width:' + pct(t.score) + '%"></i><b style="left:' + pct(t.needed) + '%"></b></div>' +
+        '<div class="ag-dim">' + esc(t.measure) + "</div>" +
+        "<ul>" + (y ? "<li>Same verdict as you: " + y.same + " of " + y.total + "</li><li>Missed theses you would propose: " + y.missed + "</li><li>False proposals: " + y.false_proposals + "</li>" : "") +
+        (t.within_one != null ? "<li>Scores within one point of yours: " + esc(t.within_one) + " of 100</li>" : "") + "</ul>" +
+        ((t.learned || []).length ? "<details><summary>What it taught us</summary><ul>" + t.learned.map((l) => "<li>" + esc(l) + "</li>").join("") + "</ul></details>" : "") +
+        (y ? '<details><summary>Thesis by thesis</summary><table class="ag-vt"><thead><tr><th></th><th>You</th><th>Agent</th><th>Agent held it on</th></tr></thead><tbody>' +
+          t.verdicts.map((v) => "<tr" + (v.you !== v.agent ? ' class="diff"' : "") + "><td>" + esc(v.id) + "</td><td>" + say(v.you) + "</td><td>" + say(v.agent) + "</td><td>" + esc(v.why || "") + "</td></tr>").join("") +
+          "</tbody></table></details>" : "") + "</div>"
+    }).join("")
+    return '<div class="ag-tests"><h3>Test results</h3>' +
+      (x.summary ? "<p>" + esc(x.summary) + "</p>" : "") +
+      (tiles ? '<div class="ag-tgrid">' + tiles + "</div>" : "") +
+      (x.next ? '<p class="ag-dim" style="margin:0">' + esc(x.next) + "</p>" : "") + "</div>"
   }
   // 2026-12-20: what crossed between agents. The only crossing is a thesis you accepted, then what
   // an agent built on it (v_agent_handoffs). Nothing an agent proposes reaches another unaccepted.
