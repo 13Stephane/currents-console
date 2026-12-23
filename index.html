@@ -68,6 +68,37 @@
   .ag-cols ul { margin: 0; padding-left: 18px; font-size: 13px; }
   .ag-cols li { margin: 0 0 4px; }
   .ag-dim { color: var(--ink-faint); }
+  .bd { margin: 0 0 28px; }
+  #agentsView .bd h2 { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-dim); margin: 28px 0 10px; font-weight: normal; }
+  .bd-only-s { display: none; }
+  .bd-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .bd-kpi { background: var(--bg-2); border-radius: 3px; padding: 10px 14px; font-size: 13px; color: var(--ink-dim); }
+  .bd-kpi b { display: block; font-size: 28px; line-height: 1.2; font-weight: normal; color: var(--ink); }
+  .bd-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
+  .s-running { background: var(--green); } .s-failing, .s-late { background: var(--reject); }
+  .s-waiting_you { background: var(--gold); } .s-on_hold { background: transparent; box-shadow: inset 0 0 0 2px var(--ink-dim); }
+  .bd-todo { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+  .bd-todo li { border-left: 3px solid var(--gold); padding: 3px 0 3px 12px; margin: 0 0 8px; }
+  .bd-todo li.urgent { border-color: var(--reject); }
+  .bd-todo span { color: var(--ink-dim); font-size: 13px; }
+  .bd-t { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .bd-t th { text-align: left; font-weight: normal; color: var(--ink-dim); padding: 4px 12px 6px 0; border-bottom: 1px solid var(--line); }
+  .bd-t td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .bd-t td:first-child { width: 25%; } .bd-t td:nth-child(2) { width: 35%; } .bd-t td:nth-child(3) { width: 24%; }
+  .bd-t small { display: block; font-size: 12px; color: var(--ink-dim); }
+  .bd-t .ag-bar { margin: 6px 0 3px; max-width: 190px; }
+  .bd-lane { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 0 0 12px; font-size: 13px; }
+  .bd-node { border: 1px solid var(--line); border-radius: 3px; padding: 7px 11px; background: var(--bg-2); display: flex; align-items: center; }
+  .bd-node.you { border-color: var(--gold); }
+  .bd-link { display: flex; flex-direction: column; justify-content: center; text-align: center; color: var(--ink-dim); font-size: 12px; line-height: 1.25; }
+  .bd-link::after { content: "\2192"; font-size: 15px; line-height: 1; color: var(--ink); }
+  .bd-lane.future .bd-node { border-style: dashed; background: transparent; }
+  @media (max-width: 640px) {
+    .bd-kpis { grid-template-columns: 1fr 1fr; }
+    .bd-only-s { display: inline; color: var(--ink-dim); }
+    .bd-t thead { display: none; } .bd-t tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .bd-t td, .bd-t td:first-child, .bd-t td:nth-child(2), .bd-t td:nth-child(3) { display: block; width: auto; border: 0; padding: 3px 0; }
+  }
   .ag-tests { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 10px 0 14px; margin: 0 0 12px; }
   .ag-tests h3 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint); margin: 0 0 6px; font-weight: normal; }
   .ag-tests p { font-size: 13px; margin: 0 0 12px; }
@@ -1773,9 +1804,54 @@
         "<div><h3>Has done</h3>" + done + "<p>Theses filed: " + filed + "</p></div>" +
         "</div></div>"
     }).join("")
-    box.innerHTML = (cards || '<p class="ag-note">No agent sheets found.</p>') +
+    box.innerHTML = renderBoard(r) + (cards || '<p class="ag-note">No agent sheets found.</p>') +
       (r.runs_capped ? '<p class="ag-note">Run counts are capped at the latest 500.</p>' : "") +
       renderHandoffs(r)
+  }
+  // 2026-12-22: the dashboard. State comes from live runs for the background agents; the three
+  // planned agents carry a hand-kept state (_shared/agents/board.json) and say its date.
+  const BOARD_STATE = { running: "Running", failing: "Failing", late: "Overdue", waiting_you: "Waiting for you", on_hold: "On hold" }
+  function renderBoard(r) {
+    const b = r.board
+    if (!b) return r.board_error ? '<div class="bd"><p class="ag-note">Dashboard unavailable: ' + esc(r.board_error) + "</p></div>" : ""
+    const dot = (s) => '<i class="bd-dot s-' + esc(s) + '" aria-hidden="true"></i>'
+    const kpi = (s, n, l) => '<div class="bd-kpi"><b>' + esc(n) + "</b>" + dot(s) + esc(l) + "</div>"
+    const c = b.counts, t = b.totals
+    const todo = b.todo.length
+      ? '<ul class="bd-todo">' + b.todo.map((x) => "<li" + (x.urgent ? ' class="urgent"' : "") + ">" + esc(x.text) + "<br><span>" + (x.urgent ? "Unblocks " : "For ") + esc(x.agents.join(", ")) + "</span></li>").join("") + "</ul>"
+      : '<p class="ag-note">Nothing needs you.</p>'
+    const row = (a) => {
+      const p = a.perf, pct = (n) => Math.max(0, Math.min(100, 100 * n / p.of))
+      const good = p && (p.needed != null ? p.value >= p.needed : p.value / p.of >= 0.95)
+      const perf = p
+        ? esc(p.value) + " of " + esc(p.of) + (p.needed != null ? ", needed " + esc(p.needed) : "") +
+          '<div class="ag-bar" aria-hidden="true"><i class="' + (good ? "pass" : "") + '" style="width:' + pct(p.value) + '%"></i>' + (p.needed != null ? '<b style="left:' + pct(p.needed) + '%"></b>' : "") + "</div><small>" + esc(p.label) + "</small>"
+        : '<span class="ag-dim">' + (a.kind === "planned" ? "Not tested yet" : "No run log") + "</span>"
+      const since = a.failing_since ? "Since " + agDate(a.failing_since) + ". " + (a.last_ok ? "Last worked " + agDate(a.last_ok) + "." : "No success in 7 days.")
+        : (a.last_ok ? (a.key === "collector" ? "Last item " : "Last run ") + agDate(a.last_ok) + " " + String(a.last_ok).slice(11, 16) + " UTC" : "")
+      return "<tr><td>" + esc(a.name) + "<small>" + esc(a.does) + "</small></td>" +
+        "<td>" + dot(a.state) + esc(BOARD_STATE[a.state] || a.state) + (a.reason ? "<small>" + esc(a.reason) + "</small>" : "") + (since ? "<small>" + esc(since) + "</small>" : "") + "</td>" +
+        "<td>" + perf + '</td><td><span class="bd-only-s">Waits on: </span>' + (a.waits_on ? esc(a.waits_on === "you" ? "You" : a.waits_on === "a fix" ? "A fix" : "Another agent") : '<span class="ag-dim">Nobody</span>') + "</td></tr>"
+    }
+    const table = (kind, extra) => '<table class="bd-t"><thead><tr><th>Agent</th><th>Status</th><th>Performance</th><th>Waits on</th></tr></thead><tbody>' +
+      b.agents.filter((a) => a.kind === kind).map(row).join("") + "</tbody></table>" + (extra || "")
+    const st = {}; b.agents.forEach((a) => { st[a.key] = a })
+    const node = (k) => '<div class="bd-node">' + dot(st[k].state) + esc(st[k].name) + "</div>"
+    const you = (l) => '<div class="bd-node you">' + esc(l) + "</div>"
+    const link = (n, l) => '<div class="bd-link"><span>' + (n == null ? "" : esc(n) + " ") + esc(l) + "</span></div>"
+    const j = c.judged, seen = j.accepted + j.rejected
+    return '<div class="bd"><div class="bd-kpis">' + kpi("running", t.running, "Running") + kpi("failing", t.failing, "Failing") +
+        kpi("waiting_you", t.waiting_you, "Waiting for you") + kpi("on_hold", t.on_hold, "On hold") + "</div>" +
+      "<h2>Needs you</h2>" + todo +
+      "<h2>Running in the background</h2>" + table("background", '<p class="ag-note" style="margin-top:10px">Theses in your feed, last 90 days: you judged ' + esc(seen) + " and accepted " + esc(j.accepted) + ". Another " + esc(j.expired) + " expired without an answer.</p>") +
+      "<h2>In preparation</h2>" + table("planned", '<p class="ag-note" style="margin-top:10px">Status of these three is updated by hand, last on ' + esc(b.as_of) + ".</p>") +
+      "<h2>Where agents pass work on, last 7 days</h2>" +
+      '<div class="bd-lane">' + node("collector") + link(c.news, "news items") + node("scorer") + link(c.queue, "in queue now") + node("resonator") + link(c.hypotheses, "hypotheses") + node("router") + link(c.theses, c.theses === 1 ? "thesis" : "theses") + you("Your feed") + "</div>" +
+      '<div class="bd-lane">' + node("listener") + link(c.needs_drivers, "needs and drivers") + node("router") + "</div>" +
+      '<div class="bd-lane">' + you("Your feed, news, tasks") + link(null, "each morning") + node("brief") + link(null, "email") + you("You") + "</div>" +
+      '<h2>Planned, nothing passes yet</h2><div class="bd-lane future">' + node("thesis") + link(null, "theses") + you("You accept") + link(null, "accepted theses") + node("concept") + "</div>" +
+      '<p class="ag-note">The admin agent works alone and passes nothing to the others.</p>' +
+      "<h2>Details of the three agents in preparation</h2></div>"
   }
   // 2026-12-22: blind tests run before an agent goes live (_shared/agents/test_results.json). Not
   // acceptance: that comes from what you accept or reject in the feed.
